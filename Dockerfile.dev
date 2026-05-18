@@ -1,0 +1,75 @@
+FROM php:8.2-fpm-alpine
+
+ARG PHP_VERSION=8.2
+
+# Install system dependencies
+RUN apk add --no-cache \
+    curl \
+    git \
+    libpq-dev \
+    libzip-dev \
+    zip \
+    unzip \
+    build-base \
+    autoconf \
+    netcat \
+    postgresql-client \
+    redis
+
+# Install PHP extensions
+RUN docker-php-ext-install \
+    pdo_pgsql \
+    pdo_sqlite \
+    zip \
+    bcmath \
+    ctype \
+    fileinfo \
+    json \
+    mbstring \
+    openssl \
+    tokenizer
+
+# Install xdebug for debugging
+RUN pecl install xdebug && docker-php-ext-enable xdebug
+
+# Install Composer
+COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
+
+# Copy custom php.ini
+COPY docker/php.ini /usr/local/etc/php/conf.d/custom.ini
+
+# Create app user
+RUN addgroup -g 1000 laravel && \
+    adduser -D -u 1000 -G laravel laravel
+
+# Set working directory
+WORKDIR /app
+
+# Copy entrypoint script
+COPY --chown=laravel:laravel docker/entrypoint.sh /usr/local/bin/
+RUN chmod +x /usr/local/bin/entrypoint.sh
+
+# Create necessary directories
+RUN mkdir -p storage/logs storage/app bootstrap/cache && \
+    chown -R laravel:laravel storage bootstrap
+
+# Copy composer files
+COPY composer.json composer.lock ./
+
+# Install PHP dependencies (including dev)
+RUN composer install --no-interaction --no-progress
+
+# Copy application code
+COPY --chown=laravel:laravel . .
+
+# Switch to laravel user
+USER laravel
+
+# Expose PHP-FPM port
+EXPOSE 9000
+
+# Run entrypoint
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+
+# Default command
+CMD ["php-fpm"]
